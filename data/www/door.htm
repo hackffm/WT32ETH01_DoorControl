@@ -174,7 +174,7 @@
     <script src="scripts/nacl.min.js"></script>
 <script>
 
-  var gateway = `ws://${window.location.hostname}/ws`;
+  var gateway = `ws://${window.location.host}/ws`;
   let websocket = [];
   let fileContent = '';
   window.addEventListener('load', onLoad);
@@ -191,8 +191,8 @@
   console.log(window.location.hostname);
 
   const doors = [];
-  doors[0] = {name:'Haupteingang', hostname:'maindoor', id:0, ws:'ws://maindoor/ws'}; 
-  doors[1] = {name:'Lounge', hostname:'loungedoor', id:1, ws:'ws://loungedoor/ws'}; 
+  // Only the door this page was loaded from
+  doors[0] = {name:window.location.hostname, hostname:window.location.hostname, id:0, ws:gateway};
 
   let thisDoorID = 0;
 
@@ -219,14 +219,12 @@
   let lastWSDoorRequest = -1;
   let gateways = [];
 
-  gateways[0] = 'ws://maindoor/ws';
-  gateways[1] = 'ws://loungedoor/ws';
+  gateways[0] = gateway;
 
   // init qrcode
   // https://github.com/kazuhikoarase/qrcode-generator/tree/master/js
 
   websocket[0] = null;
-  websocket[1] = null;
 
   const queryString = window.location.search;
   const urlParams = new URLSearchParams(queryString);
@@ -448,7 +446,10 @@
 
   function initWebSocket() {
     gateways.forEach((element,index) => {
-      if(websocket[index]==null || websocket[index].readyState !== WebSocket.OPEN) {
+      // Only open a new connection if there is none or it is closed. One that
+      // is still connecting must be left alone.
+      const ws = websocket[index];
+      if(ws==null || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
         console.log('Trying to open a WebSocket connection...');
         websocket[index] = new WebSocket(gateways[index]);
         websocket[index].onopen    = onOpen;

@@ -443,7 +443,10 @@
 
   function initWebSocket() {
     gateways.forEach((element,index) => {
-      if(websocket[index]==null || websocket[index].readyState !== WebSocket.OPEN) {
+      // Only open a new connection if there is none or it is closed. One that
+      // is still connecting must be left alone.
+      const ws = websocket[index];
+      if(ws==null || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
         console.log('Trying to open a WebSocket connection...');
         websocket[index] = new WebSocket(gateways[index]);
         websocket[index].onopen    = onOpen;

@@ -340,14 +340,15 @@ void lanPingStart(const char *host) {
     memset(&hint, 0, sizeof(hint));
     memset(&target_addr, 0, sizeof(target_addr));
     int ga_ret = getaddrinfo(host, NULL, &hint, &res);
-    struct in_addr addr4 = ((struct sockaddr_in *) (res->ai_addr))->sin_addr;
-    inet_addr_to_ip4addr(ip_2_ip4(&target_addr), &addr4);
-    freeaddrinfo(res);
-    if(ga_ret != 0) {
+    // Check for failure before using res: it is NULL if the lookup failed
+    if((ga_ret != 0) || (res == NULL)) {
       LL_Log.printf("getaddrinfo failed: %d\n", ga_ret);
       pingRunStatus = -1;
       return;
     }
+    struct in_addr addr4 = ((struct sockaddr_in *) (res->ai_addr))->sin_addr;
+    inet_addr_to_ip4addr(ip_2_ip4(&target_addr), &addr4);
+    freeaddrinfo(res);
   }
 
   esp_ping_config_t ping_config = ESP_PING_DEFAULT_CONFIG();

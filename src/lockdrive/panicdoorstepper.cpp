@@ -19,8 +19,6 @@ const uint8_t triSCK = 12;
 const uint8_t triCS = 4;
 const uint8_t triSDO = 35;
 
-int angleSensStatus = 0;
- 
  // TMC5160: f_clk = 12 MHz, 2^18 clocks = 45Hz/22ms
 TMC5160Stepper tmc = TMC5160Stepper(triCS, 0.075f, triSDI, triSDO, triSCK);
 AS5600 as5600(&Wire1); 
@@ -60,7 +58,7 @@ void lockdriveInit() {
   digitalWrite(triSCK, LOW);
 
   Wire1.begin(14, 15);
-  as5600.begin(4);  //  set direction pin.
+  as5600.begin();  //  I2C only, no direction pin
   as5600.setDirection(AS5600_CLOCK_WISE);  //  default, just be explicit.
   int angleSensStatus = as5600.isConnected();
   LL_Log.print("AS5600 connect: ");
