@@ -64,6 +64,7 @@ class LL_Log_c : public Print {
     Stream *_ptrlogSerial = NULL;
     WiFiServer *_ptrlogTCPServer = NULL;
     WiFiClient _logTCPClients[LL_LOG_MAX_CLIENTS];
+    volatile bool _logTCPClientDrop[LL_LOG_MAX_CLIENTS] = {};  // set by write(): client does not take data, close it in update()
     bool _logTCPClientConnected = false;
     uint16_t _logTCPServerPort = 0;
     bool _PreviousWifiConnectionState = false;

@@ -12,6 +12,7 @@
 
 #include <elapsedMillis.h>
 #include "LL_Lib.h"
+#include <lwip/sockets.h>   // send() with MSG_DONTWAIT for the log clients
 
 #if defined(U8G2_DISPLAYTYPE)
   #include <U8g2lib.h>
@@ -95,8 +96,12 @@ size_t LL_Log_c::write(const uint8_t *buffer, size_t size) {
   if(xSemaphoreTake(_xMutex, 1000 / portTICK_PERIOD_MS)) {
     if(_ptrlogSerial) _ptrlogSerial->write(buffer, size);
     for(int i=0; i<LL_LOG_MAX_CLIENTS; i++) {
-      if(_logTCPClients[i]) {
-        if(_logTCPClients[i].connected()) _logTCPClients[i].write(buffer, size);
+      if(_logTCPClients[i] && !_logTCPClientDrop[i]) {
+        // Never wait for a log client. Hand the data to the TCP stack without
+        // blocking; a client that does not take all of it is closed in update().
+        int fd = _logTCPClients[i].fd();
+        int sent = (fd >= 0) ? send(fd, buffer, size, MSG_DONTWAIT) : -1;
+        if(sent != (int)size) _logTCPClientDrop[i] = true;
         delay(1);
       }
     }
@@ -189,6 +194,19 @@ void LL_Log_c::update(int8_t isConnected) {
   // Check if WiFi is connected 
   if(isWifiConnected) {
     if(_ptrlogTCPServer != 0) {
+      // Close log clients that write() marked as not taking data. Done here, in
+      // the task that owns the connections, and under the mutex so that no
+      // write() is using the connection at the same time.
+      for(int i=0; i<LL_LOG_MAX_CLIENTS; i++) {
+        if(_logTCPClientDrop[i]) {
+          if(xSemaphoreTake(_xMutex, 1000 / portTICK_PERIOD_MS)) {
+            _logTCPClients[i].stop();
+            _logTCPClientDrop[i] = false;
+            xSemaphoreGive(_xMutex);
+            printf("Log-Client %d dropped (not taking data).\r\n", i);
+          }
+        }
+      }
       if (_ptrlogTCPServer->hasClient()) {
         bool accepted = false;
         for(int i=0; i<LL_LOG_MAX_CLIENTS; i++) {
@@ -199,6 +217,7 @@ void LL_Log_c::update(int8_t isConnected) {
             #else
             _logTCPClients[i] = _ptrlogTCPServer->available();
             #endif
+            _logTCPClientDrop[i] = false;
             Serial.printf("Log-Client %d connected.\r\n", i);
             _logTCPClients[i].println("TCP Log opened.");
             accepted = true;
