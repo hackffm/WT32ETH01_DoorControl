@@ -52,9 +52,9 @@ bool UserDatabase::addUser(const char* code, const char* name, const char* flags
     }
 
     // Create a new user object
-    JsonObject newUser = users.createNestedObject(code);
-    newUser["name"] = name;
-    newUser["flags"] = flags;
+    JsonObject newUser = users.createNestedObject(String(code));
+    newUser["name"] = String(name);
+    newUser["flags"] = String(flags);
 
     LL_Log.println("User added successfully");
     return true;
