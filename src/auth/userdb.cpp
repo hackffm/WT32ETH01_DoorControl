@@ -7,6 +7,14 @@ DynamicJsonDocument UserDatabase::userData(1024*32);
 // Constructor to initialize the filename
 UserDatabase::UserDatabase(const char* filename) : filename(filename) {}
 
+// Reads the whole file without storing anything. Reports syntax errors only.
+static DeserializationError checkJsonSyntax(File &file) {
+    StaticJsonDocument<16> filter;
+    filter.set(false);                  // keep nothing
+    StaticJsonDocument<16> scratch;
+    return deserializeJson(scratch, file, DeserializationOption::Filter(filter));
+}
+
 // Function to load user data from JSON file
 bool UserDatabase::loadUserData() {
     File file = LittleFS.open(filename, "r");
@@ -15,7 +23,24 @@ bool UserDatabase::loadUserData() {
         return false;
     }
 
-    DeserializationError error = deserializeJson(userData, file);
+    // Check pass: a file with a syntax error must not touch the list in memory
+    DeserializationError error = checkJsonSyntax(file);
+    file.close();
+    if (error) {
+        LL_Log.print("Error parsing the JSON file: ");
+        LL_Log.println(error.c_str());
+        LL_Log.println("User list in memory was not changed.");
+        return false;
+    }
+
+    // The file passed the check, now load it for real
+    file = LittleFS.open(filename, "r");
+    if (!file) {
+        LL_Log.println("Error opening the file");
+        return false;
+    }
+
+    error = deserializeJson(userData, file);
     if (error) {
         LL_Log.print("Error parsing the JSON file: ");
         LL_Log.println(error.c_str());
