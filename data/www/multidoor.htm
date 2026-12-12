@@ -530,7 +530,9 @@
         pubKey  = pubFromPriv.publicKey;
         nameKey = parse1.slice(64, 96);
         const decoder = new TextDecoder('utf-8');
-        const nameKeyUtf8 = decoder.decode(nameKey);
+        let nameEnd = nameKey.indexOf(0);          // name is padded with zero bytes
+        if (nameEnd < 0) nameEnd = nameKey.length;
+        const nameKeyUtf8 = decoder.decode(nameKey.slice(0, nameEnd));
         msg += nameKeyUtf8;
         keyStatus = 1; // valid key
       } else {
