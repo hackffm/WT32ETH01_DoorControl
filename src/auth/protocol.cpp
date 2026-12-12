@@ -101,6 +101,50 @@ bool getChallenge(uint8_t *challenge, const uint8_t *pubkey) {
   return ret;
 }
 
+// One-time tickets for fetching the user list over HTTP (command 'L')
+const int maxListTickets = 4;
+const uint32_t maxListTicketLife = 10000; // 10 s
+
+struct sListTicket {
+  char ticket[17];       // 16 hex digits
+  uint8_t publicKey[32]; // user the ticket was issued to
+  uint32_t timestamp;    // millis when issued
+  bool open;             // true = slot holds a ticket that can still be used
+};
+
+static sListTicket ListTickets[maxListTickets] = {};   // all slots start empty (open = false)
+
+// Creates a new ticket for this user. A user holds at most one ticket: an open one
+// of the same user is replaced. Tickets of other users are never replaced.
+// Returns NULL when all slots hold open tickets of other users.
+static const char* newListTicket(const uint8_t *pubkey) {
+  int slot = -1;
+  for(int i = 0; i < maxListTickets; i++) {
+    bool isFree = !ListTickets[i].open || ((millis() - ListTickets[i].timestamp) > maxListTicketLife);
+    if(!isFree && (memcmp(ListTickets[i].publicKey, pubkey, 32) == 0)) { slot = i; break; }
+    if(isFree && (slot == -1)) slot = i;
+  }
+  if(slot == -1) return NULL;
+  memcpy(ListTickets[slot].publicKey, pubkey, 32);
+  uint8_t rnd[8];
+  esp_fill_random(rnd, 8);
+  for(int i = 0; i < 8; i++) sprintf(&ListTickets[slot].ticket[i * 2], "%02x", rnd[i]);
+  ListTickets[slot].timestamp = millis();
+  ListTickets[slot].open = true;
+  return ListTickets[slot].ticket;
+}
+
+// Checks a ticket. A matching ticket is used up by this call.
+bool protocolUseListTicket(const char *ticket) {
+  if(ticket == NULL) return false;
+  for(int i = 0; i < maxListTickets; i++) {
+    if(!ListTickets[i].open) continue;
+    if((millis() - ListTickets[i].timestamp) > maxListTicketLife) { ListTickets[i].open = false; continue; }
+    if(strcmp(ticket, ListTickets[i].ticket) == 0) { ListTickets[i].open = false; return true; }
+  }
+  return false;
+}
+
 // Command 'G': set the rights of an existing user.
 // cmd: 'G' + 64 hex digits (public key of that user) + new rights (0 to 9 letters)
 // Returns NULL on success, otherwise the reason for the refusal.
@@ -280,6 +324,20 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
             } else {
               LL_Log.printf(" Rights not set:%s\n", refused);
               *anslen += sprintf((char *)&answer[45], "%s", refused);
+            }
+          } else if((command[0] == 'L') && (userFlags.indexOf('G') != -1)) {
+            // 'L': hand out a one-time ticket for GET /userlist?t=<ticket>
+            if((sourceid != 1) || (len != 141)) {
+              *anslen += sprintf((char *)&answer[45], " Bad request!");
+            } else {
+              const char *ticket = newListTicket(publicKey);
+              if(ticket == NULL) {
+                *anslen += sprintf((char *)&answer[45], " Busy, try again!");
+              } else {
+                answer[44] = 'L';
+                LL_Log.println(" List ticket issued.");
+                *anslen += sprintf((char *)&answer[45], " %s", ticket);
+              }
             }
           } else {
             *anslen += sprintf((char *)&answer[45], " Not enough rights!");

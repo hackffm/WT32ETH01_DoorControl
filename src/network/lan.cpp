@@ -532,6 +532,17 @@ void lanInit(const char *hostname) {
     //  request->send(LittleFS, "/www/door.htm");
     //});
 
+    // User list for the admin view. Needs a one-time ticket from the signed command 'L'.
+    web_server.on("/userlist", HTTP_GET, ArRequestHandlerFunction([](AsyncWebServerRequest *request) {
+      if(!request->hasParam("t") || !protocolUseListTicket(request->getParam("t")->value().c_str())) {
+        request->send(403, "text/plain", "Forbidden");
+        return;
+      }
+      AsyncWebServerResponse *response = request->beginResponse(LittleFS, "/db.json", "application/json");
+      response->addHeader("Cache-Control", "no-store");
+      request->send(response);
+    }));
+
     web_server.serveStatic("/", LittleFS, "/www/").setDefaultFile("door.htm"); // .setTemplateProcessor(processor);
 
     // Start server
