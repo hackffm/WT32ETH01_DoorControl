@@ -1,0 +1,281 @@
+<!DOCTYPE HTML><html>
+<head>
+  <meta charset="utf-8">
+  <title>Door Lock Users</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <style>
+  html {
+    font-family: Arial, Helvetica, sans-serif;
+    text-align: center;
+  }
+  body {
+    margin: 0;
+  }
+  h2 {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: #143642;
+  }
+  .content {
+    padding: 30px;
+    max-width: 700px;
+    margin: 0 auto;
+  }
+  .card {
+    background-color: #F8F7F9;
+    box-shadow: 2px 2px 12px 1px rgba(140,140,140,.5);
+    padding: 10px 4vh 20px;
+  }
+  .button {
+    padding: 10px 30px;
+    font-size: 18px;
+    color: #fff;
+    background-color: #0f8b8d;
+    border: none;
+    border-radius: 5px;
+    margin: 10px 0;
+  }
+  .button:disabled {
+    background-color: #aaaaaa;
+  }
+  #status {
+    font-size: 1.1rem;
+    font-weight: bold;
+    color: #8c8c8c;
+    min-height: 1.4em;
+  }
+  #status.error {
+    color: #AA0000;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 16px;
+  }
+  th, td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #d0d0d0;
+    overflow-wrap: anywhere;
+  }
+  td.key, td.rights {
+    font-family: Consolas, Menlo, monospace;
+    white-space: nowrap;
+  }
+  tr.me td {
+    background-color: #e3f1f1;
+  }
+  </style>
+</head>
+<body>
+  <div class="content">
+    <div class="card">
+      <h2>Users</h2>
+      <p id="status">&nbsp;</p>
+      <table id="users" style="display: none;">
+        <thead><tr><th>Name</th><th>Key</th><th>Rights</th></tr></thead>
+        <tbody id="userRows"></tbody>
+      </table>
+      <p><button id="buttonRefresh" class="button">Refresh</button></p>
+      <p><a href="/">Door page</a></p>
+    </div>
+  </div>
+
+  <script src="scripts/nacl.min.js"></script>
+<script>
+  // Read-only list of the users of this door.
+  // Uses the key that the door page stored in this browser. The signed command
+  // 'L' returns a one-time ticket, with it the list is fetched from /userlist.
+
+  const TIMEOUT_MS = 5000;        // for the connection and for each answer of the door
+  const LIST_TIMEOUT_MS = 8000;   // for the download of the list
+
+  const elStatus = document.getElementById('status');
+  const elTable = document.getElementById('users');
+  const elRows = document.getElementById('userRows');
+  const elRefresh = document.getElementById('buttonRefresh');
+
+  let myKey = null;       // { secretKey, publicKey, name, hex }
+  let loading = false;
+
+  function setStatus(text, isError) {
+    elStatus.textContent = text;
+    elStatus.className = isError ? 'error' : '';
+  }
+
+  function hexToBytes(hexString) {
+    hexString = hexString.replace(/[^0-9a-fA-F]/g, '');
+    if (hexString.length % 2 !== 0) hexString = hexString.slice(0, -1);
+    const bytes = new Uint8Array(hexString.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hexString.substr(i * 2, 2), 16);
+    return bytes;
+  }
+
+  function bytesToHex(bytes) {
+    return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Same key format as on the door page: 32 bytes seed, 32 bytes public key,
+  // 32 bytes name, all as hex. Returns null if there is no usable key.
+  function readKey() {
+    let stored = null;
+    try { stored = localStorage.getItem('doorMyKey'); } catch (e) { return null; }
+    if (stored === null) return null;
+    const parsed = hexToBytes(stored);
+    if (parsed.length !== 96) return null;
+    const pair = nacl.sign.keyPair.fromSeed(parsed.slice(0, 32));
+    const pubFromFile = parsed.slice(32, 64);
+    for (let i = 0; i < 32; i++) if (pair.publicKey[i] !== pubFromFile[i]) return null;
+    return { secretKey: pair.secretKey, publicKey: pair.publicKey, name: parsed.slice(64, 96), hex: bytesToHex(pair.publicKey) };
+  }
+
+  // "D00r" + signature(64) + public key(32) + name(32) + challenge(8) + command
+  function buildMessage(challenge, command) {
+    const cmd = new TextEncoder().encode(command);
+    const signed = new Uint8Array(32 + 32 + 8 + cmd.length);
+    signed.set(myKey.publicKey, 0);
+    signed.set(myKey.name, 32);
+    signed.set(challenge, 64);
+    signed.set(cmd, 72);
+    const data = new Uint8Array(4 + 64 + signed.length);
+    data.set([68, 48, 48, 114], 0);                                  // "D00r"
+    data.set(nacl.sign.detached(signed, myKey.secretKey), 4);
+    data.set(signed, 68);
+    return data;
+  }
+
+  // "D00a" + public key(32) + next challenge(8) + answer letter + text
+  function parseAnswer(buffer) {
+    const rx = new Uint8Array(buffer);
+    if (rx.length < 45 || rx[0] !== 68 || rx[1] !== 48 || rx[2] !== 48 || rx[3] !== 97) return null;
+    let end = 45;
+    while (end < rx.length && rx[end] !== 0) end++;
+    return {
+      challenge: rx.slice(36, 44),
+      code: String.fromCharCode(rx[44]),
+      text: new TextDecoder('utf-8').decode(rx.slice(45, end)).trim(),
+    };
+  }
+
+  // Opens the connection and waits until it is up.
+  function connect() {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://${window.location.host}/ws`);
+      ws.binaryType = 'arraybuffer';
+      const timer = setTimeout(() => { ws.close(); reject(new Error('The door does not answer (no connection).')); }, TIMEOUT_MS);
+      ws.onopen = () => { clearTimeout(timer); resolve(ws); };
+      ws.onerror = () => { clearTimeout(timer); reject(new Error('No connection to the door.')); };
+    });
+  }
+
+  // Sends one message and waits for the answer of the door.
+  function ask(ws, data) {
+    return new Promise((resolve, reject) => {
+      const done = (fn, value) => { clearTimeout(timer); ws.onmessage = null; ws.onclose = null; fn(value); };
+      const timer = setTimeout(() => done(reject, new Error('The door does not answer.')), TIMEOUT_MS);
+      ws.onclose = () => done(reject, new Error('The door closed the connection.'));
+      ws.onmessage = (event) => {
+        if (typeof event.data === 'string') return;        // not a protocol answer
+        const answer = parseAnswer(event.data);
+        if (answer === null) return;
+        done(resolve, answer);
+      };
+      ws.send(data);
+    });
+  }
+
+  async function fetchList(ticket) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), LIST_TIMEOUT_MS);
+    let text;
+    try {
+      const response = await fetch('/userlist?t=' + ticket, { cache: 'no-store', signal: abort.signal });
+      if (!response.ok) throw new Error('The door refused the list (HTTP ' + response.status + ').');
+      text = await response.text();
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('The door did not send the list in time.');
+      if (e instanceof TypeError) throw new Error('The list could not be fetched.');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('The user list of the door is not valid JSON.'); }
+    if (data === null || typeof data !== 'object' || data.users === null || typeof data.users !== 'object' || Array.isArray(data.users)) {
+      throw new Error('The user list of the door has no users section.');
+    }
+    return data.users;
+  }
+
+  // Names, keys and rights come from other people. They are only ever set as
+  // text (textContent, title), never as HTML.
+  function showUsers(users) {
+    const keys = Object.keys(users);
+    const rows = document.createDocumentFragment();
+    for (const key of keys) {
+      const user = users[key];
+      const name = (user && typeof user.name === 'string') ? user.name : '';
+      const flags = (user && typeof user.flags === 'string') ? user.flags : '';
+      const isMe = (key === myKey.hex);
+
+      const tr = document.createElement('tr');
+      if (isMe) tr.className = 'me';
+      const tdName = document.createElement('td');
+      tdName.textContent = name + (isMe ? ' (you)' : '');
+      const tdKey = document.createElement('td');
+      tdKey.className = 'key';
+      tdKey.textContent = key.length > 8 ? key.slice(0, 8) + '…' : key;
+      tdKey.title = key;
+      const tdRights = document.createElement('td');
+      tdRights.className = 'rights';
+      tdRights.textContent = flags === '' ? '–' : flags;
+      tr.append(tdName, tdKey, tdRights);
+      rows.appendChild(tr);
+    }
+    elRows.replaceChildren(rows);
+    elTable.style.display = '';
+    setStatus(keys.length + (keys.length === 1 ? ' user' : ' users'), false);
+  }
+
+  async function loadUsers() {
+    if (loading) return;          // one run at a time
+    loading = true;
+    elRefresh.disabled = true;
+    setStatus('Loading users …', false);
+    let ws = null;
+    try {
+      ws = await connect();
+      let answer = await ask(ws, buildMessage(new Uint8Array(8), 'c'));
+      answer = await ask(ws, buildMessage(answer.challenge, 'L'));
+      if (answer.code !== 'L') {
+        if (answer.text === 'Not enough rights!') throw new Error('Not enough rights. Your key needs the right G.');
+        if (answer.text === 'User not found!') throw new Error('This door does not know your key.');
+        throw new Error(answer.text === '' ? 'The door refused the request.' : answer.text);
+      }
+      if (!/^[0-9a-f]{16}$/.test(answer.text)) throw new Error('Unexpected answer from the door.');
+      showUsers(await fetchList(answer.text));
+    } catch (e) {
+      elRows.replaceChildren();
+      elTable.style.display = 'none';
+      setStatus(e.message, true);
+    } finally {
+      if (ws !== null) ws.close();
+      loading = false;
+      elRefresh.disabled = false;
+    }
+  }
+
+  window.addEventListener('load', () => {
+    myKey = readKey();
+    if (myKey === null) {
+      elRefresh.style.display = 'none';
+      setStatus('No key in this browser. Open the door page first and store your key.', true);
+      return;
+    }
+    elRefresh.addEventListener('click', loadUsers);
+    loadUsers();
+  });
+</script>
+</body>
+</html>
