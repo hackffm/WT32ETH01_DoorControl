@@ -532,8 +532,13 @@ void lanInit(const char *hostname) {
     //  request->send(LittleFS, "/www/door.htm");
     //});
 
-    // User list for the admin view. Needs a one-time ticket from the signed command 'L'.
-    web_server.on("/userlist", HTTP_GET, ArRequestHandlerFunction([](AsyncWebServerRequest *request) {
+    // Users page under a short address
+    web_server.on(AsyncURIMatcher::exact("/users"), HTTP_GET, ArRequestHandlerFunction([](AsyncWebServerRequest *request) {
+      request->send(LittleFS, "/www/users.htm", "text/html");
+    }));
+
+    // User list for the users page. Needs a one-time ticket from the signed command 'L'.
+    web_server.on(AsyncURIMatcher::exact("/userlist"), HTTP_GET, ArRequestHandlerFunction([](AsyncWebServerRequest *request) {
       if(!request->hasParam("t") || !protocolUseListTicket(request->getParam("t")->value().c_str())) {
         request->send(403, "text/plain", "Forbidden");
         return;
