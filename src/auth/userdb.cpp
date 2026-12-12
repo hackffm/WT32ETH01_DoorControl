@@ -85,6 +85,17 @@ bool UserDatabase::addUser(const char* code, const char* name, const char* flags
     return true;
 }
 
+// Function to change the rights of an existing user
+bool UserDatabase::setUserFlags(const char* code, const char* flags) {
+    JsonObject users = userData["users"];
+    if (!users.containsKey(code)) {
+        LL_Log.println("User not found");
+        return false;
+    }
+    users[code]["flags"] = String(flags);
+    return true;
+}
+
 // Function to delete a user from the database
 bool UserDatabase::deleteUser(const char* code) {
     JsonObject users = userData["users"];

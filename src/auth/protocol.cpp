@@ -101,6 +101,37 @@ bool getChallenge(uint8_t *challenge, const uint8_t *pubkey) {
   return ret;
 }
 
+// Command 'G': set the rights of an existing user.
+// cmd: 'G' + 64 hex digits (public key of that user) + new rights (0 to 9 letters)
+// Returns NULL on success, otherwise the reason for the refusal.
+static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &callerKey, const String &callerFlags) {
+  const char *allFlags = "stCOURaAG";
+  if((cmdLen < 65) || (cmdLen > 65 + 9)) return " Bad request!";
+
+  char target[65];
+  for(int i = 0; i < 64; i++) {
+    char ch = (char)cmd[1 + i];
+    if(!(((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f')))) return " Bad request!";
+    target[i] = ch;
+  }
+  target[64] = 0;
+
+  char flags[10];
+  size_t n = 0;
+  for(size_t i = 65; i < cmdLen; i++) {
+    char ch = (char)cmd[i];
+    if((ch == 0) || (strchr(allFlags, ch) == NULL)) return " Bad request!";
+    if(callerFlags.indexOf(ch) == -1) return " Not enough rights!";
+    if(memchr(flags, ch, n) == NULL) flags[n++] = ch;   // skip duplicates
+  }
+  flags[n] = 0;
+
+  if(callerKey == target) return " Not allowed for own key!";
+  if(!UserDB.setUserFlags(target, flags)) return " User not found!";
+  if(!UserDB.saveUserData()) return " Not saved!";
+  return NULL;
+}
+
 /**
  * data + len: input data, including preemble "D00r", all binary
  * answer + anslen: output data buffer, 250 bytes recommended.
@@ -240,6 +271,16 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
             LL_Log.println(" Add all unknown users.");
             *anslen += sprintf((char *)&answer[45], " Add all unknown users.");
             addAllUnknownUsers = true;         
+          } else if((command[0] == 'G') && (userFlags.indexOf('G') != -1)) {
+            const char *refused = setRights(command, len - 140, msg, userFlags);
+            if(refused == NULL) {
+              answer[44] = 'G';
+              LL_Log.println(" Rights set.");
+              *anslen += sprintf((char *)&answer[45], " Rights set.");
+            } else {
+              LL_Log.printf(" Rights not set:%s\n", refused);
+              *anslen += sprintf((char *)&answer[45], "%s", refused);
+            }
           } else {
             *anslen += sprintf((char *)&answer[45], " Not enough rights!");
           }

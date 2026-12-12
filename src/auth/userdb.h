@@ -24,6 +24,9 @@ public:
     // Function to add a new user to the database
     bool addUser(const char* code, const char* name, const char* flags);
 
+    // Function to change the rights of an existing user
+    bool setUserFlags(const char* code, const char* flags);
+
     // Function to delete a user from the database
     bool deleteUser(const char* code);
 };
