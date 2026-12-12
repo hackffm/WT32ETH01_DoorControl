@@ -66,6 +66,45 @@
   tr.me td {
     background-color: #e3f1f1;
   }
+  .button.small {
+    padding: 4px 12px;
+    font-size: 14px;
+    margin: 0 4px 0 0;
+  }
+  tr.editor td {
+    background-color: #ffffff;
+    padding: 10px 8px 14px;
+  }
+  label.right {
+    display: block;
+    padding: 4px 0;
+  }
+  label.right.locked {
+    color: #8c8c8c;
+  }
+  .editNote {
+    font-weight: bold;
+    color: #8c8c8c;
+    min-height: 1.2em;
+    margin: 8px 0;
+  }
+  .editNote.error {
+    color: #AA0000;
+  }
+  @media (max-width: 500px) {
+    .content {
+      padding: 8px;
+    }
+    .card {
+      padding: 8px 8px 16px;
+    }
+    th, td {
+      padding: 6px 4px;
+    }
+    td.key {
+      font-size: 13px;
+    }
+  }
   </style>
 </head>
 <body>
@@ -74,7 +113,7 @@
       <h2>Users</h2>
       <p id="status">&nbsp;</p>
       <table id="users" style="display: none;">
-        <thead><tr><th>Name</th><th>Key</th><th>Rights</th></tr></thead>
+        <thead><tr><th>Name</th><th>Key</th><th>Rights</th><th></th></tr></thead>
         <tbody id="userRows"></tbody>
       </table>
       <p><button id="buttonRefresh" class="button">Refresh</button></p>
@@ -84,9 +123,11 @@
 
   <script src="scripts/nacl.min.js"></script>
 <script>
-  // Read-only list of the users of this door.
+  // List of the users of this door, with "Edit" to change the rights of a user.
   // Uses the key that the door page stored in this browser. The signed command
   // 'L' returns a one-time ticket, with it the list is fetched from /userlist.
+  // The signed command 'G' sets the rights. The door checks every rule itself;
+  // what this page locks is only what the door would refuse anyway.
 
   const TIMEOUT_MS = 5000;        // for the connection and for each answer of the door
   const LIST_TIMEOUT_MS = 8000;   // for the download of the list
@@ -96,8 +137,23 @@
   const elRows = document.getElementById('userRows');
   const elRefresh = document.getElementById('buttonRefresh');
 
+  // All rights in the order in which the door stores them.
+  const RIGHTS = [
+    ['s', 'ask for the status'],
+    ['t', 'trigger (opens the door)'],
+    ['C', 'close the door'],
+    ['O', 'open the door'],
+    ['U', 'unlock file editor and debug'],
+    ['R', 'restart the door controller'],
+    ['a', 'switch adding of unknown users off'],
+    ['A', 'switch adding of unknown users on'],
+    ['G', 'grant and remove rights of users'],
+  ];
+
   let myKey = null;       // { secretKey, publicKey, name, hex }
-  let loading = false;
+  let myFlags = '';       // own rights as the list of the door shows them
+  let loading = false;    // true while the page talks to the door (list or save)
+  let editorRow = null;   // the open editor row, if any
 
   function setStatus(text, isError) {
     elStatus.textContent = text;
@@ -210,8 +266,10 @@
 
   // Names, keys and rights come from other people. They are only ever set as
   // text (textContent, title), never as HTML.
-  function showUsers(users) {
+  function showUsers(users, note) {
     const keys = Object.keys(users);
+    const me = users[myKey.hex];
+    myFlags = (me && typeof me.flags === 'string') ? me.flags : '';
     const rows = document.createDocumentFragment();
     for (const key of keys) {
       const user = users[key];
@@ -230,15 +288,119 @@
       const tdRights = document.createElement('td');
       tdRights.className = 'rights';
       tdRights.textContent = flags === '' ? '–' : flags;
-      tr.append(tdName, tdKey, tdRights);
+      const tdEdit = document.createElement('td');
+      // the door refuses a change of the own entry and needs a key of 64 hex digits
+      if (!isMe && /^[0-9a-f]{64}$/.test(key)) {
+        const button = document.createElement('button');
+        button.className = 'button small';
+        button.textContent = 'Edit';
+        button.addEventListener('click', () => openEditor(tr, key, name, flags));
+        tdEdit.appendChild(button);
+      }
+      tr.append(tdName, tdKey, tdRights, tdEdit);
       rows.appendChild(tr);
     }
     elRows.replaceChildren(rows);
+    editorRow = null;
     elTable.style.display = '';
-    setStatus(keys.length + (keys.length === 1 ? ' user' : ' users'), false);
+    setStatus((typeof note === 'string' ? note : '') + keys.length + (keys.length === 1 ? ' user' : ' users'), false);
   }
 
-  async function loadUsers() {
+  function closeEditor() {
+    if (editorRow !== null) editorRow.remove();
+    editorRow = null;
+  }
+
+  // Opens under the row of a user one checkbox per right. A box is locked if
+  // the own key does not hold that right; it then shows what the user has.
+  function openEditor(tr, key, name, flags) {
+    if (loading) return;
+    // a second click on the same Edit closes the editor, like Cancel
+    if (editorRow !== null && tr.nextElementSibling === editorRow) { closeEditor(); return; }
+    closeEditor();
+    const row = document.createElement('tr');
+    row.className = 'editor';
+    const td = document.createElement('td');
+    td.colSpan = 4;
+
+    const boxes = [];
+    for (const [letter, what] of RIGHTS) {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = flags.includes(letter);
+      box.disabled = !myFlags.includes(letter);
+      const label = document.createElement('label');
+      label.className = box.disabled ? 'right locked' : 'right';
+      const text = document.createElement('span');
+      text.textContent = ' ' + letter + ' – ' + what + (box.disabled ? ' (locked: you do not hold this right)' : '');
+      label.append(box, text);
+      td.appendChild(label);
+      boxes.push([letter, box]);
+    }
+    // the complete new state, in the order of the door
+    const wanted = () => boxes.filter(pair => pair[1].checked).map(pair => pair[0]).join('');
+    const before = wanted();
+
+    const note = document.createElement('p');
+    note.className = 'editNote';
+    const save = document.createElement('button');
+    save.className = 'button small';
+    save.textContent = 'Save';
+    save.disabled = true;
+    const cancel = document.createElement('button');
+    cancel.className = 'button small';
+    cancel.textContent = 'Cancel';
+    for (const pair of boxes) pair[1].addEventListener('change', () => { save.disabled = (wanted() === before); });
+    cancel.addEventListener('click', closeEditor);
+    save.addEventListener('click', () => saveRights(key, name, before, wanted(), note, [save, cancel].concat(boxes.map(pair => pair[1]))));
+
+    td.append(note, save, cancel);
+    row.appendChild(td);
+    tr.after(row);
+    editorRow = row;
+  }
+
+  // Sends the complete new rights of one user to the door. After "Rights set."
+  // the list is loaded again, so the page shows what the door has stored.
+  async function saveRights(key, name, before, after, note, controls) {
+    if (loading) return;          // one run at a time
+    const show = f => (f === '' ? 'no rights' : '"' + f + '"');
+    if (!window.confirm('Change the rights of "' + name + '" (' + key.slice(0, 8) + '…) from ' + show(before) + ' to ' + show(after) + '?')) return;
+    loading = true;
+    elRefresh.disabled = true;
+    const wasDisabled = controls.map(c => c.disabled);
+    for (const c of controls) c.disabled = true;
+    note.className = 'editNote';
+    note.textContent = 'Saving …';
+    let ws = null;
+    let saved = false;
+    let sent = false;       // true once the change itself is on its way
+    try {
+      ws = await connect();
+      let answer = await ask(ws, buildMessage(new Uint8Array(8), 'c'));
+      sent = true;
+      answer = await ask(ws, buildMessage(answer.challenge, 'G' + key + after));
+      sent = false;         // the door answered, so the outcome is known
+      if (answer.code !== 'G') {
+        if (answer.text === 'Not enough rights!') throw new Error('The door refused: not enough rights. The list may be out of date, press Refresh.');
+        if (answer.text === 'User not found!') throw new Error('The door does not know this user (or your key) any more. Press Refresh.');
+        if (answer.text === 'Not saved!') throw new Error('The door could not store the change. Press Refresh to see the state of the door.');
+        throw new Error(answer.text === '' ? 'The door refused the request.' : 'The door refused: ' + answer.text);
+      }
+      saved = true;
+    } catch (e) {
+      note.className = 'editNote error';
+      note.textContent = e.message + (sent ? ' Press Refresh to see whether the change was saved.' : '');
+    } finally {
+      if (ws !== null) ws.close();
+      loading = false;
+      elRefresh.disabled = false;
+      controls.forEach((c, i) => { c.disabled = wasDisabled[i]; });
+    }
+    if (saved) await loadUsers('Rights of "' + name + '" saved. ');
+  }
+
+  async function loadUsers(note) {
     if (loading) return;          // one run at a time
     loading = true;
     elRefresh.disabled = true;
@@ -254,9 +416,10 @@
         throw new Error(answer.text === '' ? 'The door refused the request.' : answer.text);
       }
       if (!/^[0-9a-f]{16}$/.test(answer.text)) throw new Error('Unexpected answer from the door.');
-      showUsers(await fetchList(answer.text));
+      showUsers(await fetchList(answer.text), note);
     } catch (e) {
       elRows.replaceChildren();
+      editorRow = null;
       elTable.style.display = 'none';
       setStatus(e.message, true);
     } finally {
@@ -273,7 +436,7 @@
       setStatus('No key in this browser. Open the door page first and store your key.', true);
       return;
     }
-    elRefresh.addEventListener('click', loadUsers);
+    elRefresh.addEventListener('click', () => loadUsers());
     loadUsers();
   });
 </script>
