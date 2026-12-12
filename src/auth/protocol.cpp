@@ -327,7 +327,10 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
             }
           } else if((command[0] == 'L') && (userFlags.indexOf('G') != -1)) {
             // 'L': hand out a one-time ticket for GET /userlist?t=<ticket>
-            if((sourceid != 1) || (len != 141)) {
+            // the web page pads short commands with zero bytes to four bytes
+            bool onlyL = (len >= 141) && (len <= 144);
+            for(size_t i = 141; onlyL && (i < len); i++) if(data[i] != 0) onlyL = false;
+            if((sourceid != 1) || !onlyL) {
               *anslen += sprintf((char *)&answer[45], " Bad request!");
             } else {
               const char *ticket = newListTicket(publicKey);
