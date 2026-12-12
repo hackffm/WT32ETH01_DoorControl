@@ -146,7 +146,7 @@ bool protocolUseListTicket(const char *ticket) {
 }
 
 // Command 'G': set the rights of an existing user.
-// cmd: 'G' + 64 hex digits (public key of that user) + new rights (0 to 9 letters)
+// cmd: 'G' + 64 hex digits (public key of that user) + complete new rights (0 to 9 letters)
 // Returns NULL on success, otherwise the reason for the refusal.
 static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &callerKey, const String &callerFlags) {
   const char *allFlags = "stCOURaAG";
@@ -160,17 +160,28 @@ static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &ca
   }
   target[64] = 0;
 
-  char flags[10];
-  size_t n = 0;
+  // every letter of the request must be a right
   for(size_t i = 65; i < cmdLen; i++) {
     char ch = (char)cmd[i];
     if((ch == 0) || (strchr(allFlags, ch) == NULL)) return " Bad request!";
-    if(callerFlags.indexOf(ch) == -1) return " Not enough rights!";
-    if(memchr(flags, ch, n) == NULL) flags[n++] = ch;   // skip duplicates
+  }
+
+  if(callerKey == target) return " Not allowed for own key!";
+  String oldName, oldFlags;
+  if(!UserDB.findUser(target, oldName, oldFlags)) return " User not found!";
+
+  // the request is the complete new state;
+  // a right may only differ from the old state if the sender holds it
+  char flags[10];
+  size_t n = 0;
+  for(const char *p = allFlags; *p != 0; p++) {
+    bool wanted = (memchr(&cmd[65], *p, cmdLen - 65) != NULL);
+    bool had = (oldFlags.indexOf(*p) != -1);
+    if((wanted != had) && (callerFlags.indexOf(*p) == -1)) return " Not enough rights!";
+    if(wanted) flags[n++] = *p;
   }
   flags[n] = 0;
 
-  if(callerKey == target) return " Not allowed for own key!";
   if(!UserDB.setUserFlags(target, flags)) return " User not found!";
   if(!UserDB.saveUserData()) return " Not saved!";
   return NULL;
