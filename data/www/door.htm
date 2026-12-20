@@ -4,7 +4,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
   <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
-  <script type="text/javascript" src="/scripts/qrcode.js"></script>
   <link rel="manifest" href="manifest.json" />
   <style>
   html {
@@ -177,7 +176,7 @@
   var gateway = `ws://${window.location.host}/ws`;
   let websocket = [];
   let fileContent = '';
-  window.addEventListener('load', onLoad);
+  window.addEventListener('DOMContentLoaded', onLoad);
   const fileInput = document.createElement('input');
   fileInput.type = 'file';
   fileInput.style.display = 'none';  
@@ -297,15 +296,6 @@
     if(keyStatus==1) {
       document.getElementById('cardDoorControl').style.display = 'block';
     }
-
-  
-    var typeNumber = 0;
-    var errorCorrectionLevel = 'L';
-    var qr = qrcode(typeNumber, errorCorrectionLevel);
-    let qrcodePayload = 'http://'+window.location.hostname+'?transfer='+btoa(localStorageMyKey);
-    qr.addData(qrcodePayload);
-    qr.make();
-    document.getElementById('qrcode').innerHTML = qr.createImgTag(4);
 
     document.getElementById('cardOpenFile').style.display = 'none';
     document.getElementById('btnGenerateKey').style.display = 'none';
@@ -645,5 +635,16 @@
     return byteArray;
   }
 </script>
+<!-- The QR code comes last and is loaded on the side, so that the door buttons work without it -->
+<script>
+  function drawQRCode() {
+    if (localStorageMyKey==null) return;
+    var qr = qrcode(0, 'L');
+    qr.addData('http://'+window.location.hostname+'?transfer='+btoa(localStorageMyKey));
+    qr.make();
+    document.getElementById('qrcode').innerHTML = qr.createImgTag(4);
+  }
+</script>
+<script async src="/scripts/qrcode.js" onload="drawQRCode()"></script>
 </body>
 </html>
