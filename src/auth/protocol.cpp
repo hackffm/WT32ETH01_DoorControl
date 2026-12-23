@@ -183,7 +183,10 @@ static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &ca
   flags[n] = 0;
 
   if(!UserDB.setUserFlags(target, flags)) return " User not found!";
-  if(!UserDB.saveUserData()) return " Not saved!";
+  if(!UserDB.saveUserData()) {
+    UserDB.setUserFlags(target, oldFlags.c_str());   // the old rights are still in the file, so they stay valid
+    return " Not saved!";
+  }
   return NULL;
 }
 
@@ -280,8 +283,12 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
         *anslen += sprintf((char *)&answer[45], " User not found!");
         if(addAllUnknownUsers == true) {
           UserDB.addUser(msg.c_str(), (const char *)name, "");
-          UserDB.saveUserData();
-          LL_Log.println(" User auto added.");
+          if(UserDB.saveUserData()) {
+            LL_Log.println(" User auto added.");
+          } else {
+            UserDB.deleteUser(msg.c_str());   // not in the file, so not in memory either
+            LL_Log.println(" User not added: Not saved!");
+          }
         }
       } else {
         if(challengeValid) {
