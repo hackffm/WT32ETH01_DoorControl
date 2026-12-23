@@ -4,8 +4,8 @@
 // Initialize the static userData object
 DynamicJsonDocument UserDatabase::userData(1024*32);
 
-// Constructor to initialize the filename
-UserDatabase::UserDatabase(const char* filename) : filename(filename) {}
+// Constructor to initialize the filenames
+UserDatabase::UserDatabase(const char* filename, const char* tempname) : filename(filename), tempname(tempname) {}
 
 // Reads the whole file without storing anything. Reports syntax errors only.
 static DeserializationError checkJsonSyntax(File &file) {
@@ -112,25 +112,40 @@ bool UserDatabase::deleteUser(const char* code) {
     return true;
 }
 
+bool UserDatabase::writeTempFile() {
+    File file = LittleFS.open(tempname, "w");
+    if (!file) return false;
+    serializeJsonPretty(userData, file);
+    file.flush();        // if the flash is full, a failing close() would keep the file marked as open
+    file.close();
+
+    file = LittleFS.open(tempname, "r");
+    if (!file) return false;
+    // LittleFS checks the written data itself, but does not tell us here if some of it is missing
+    bool ok = (file.size() == measureJsonPretty(userData));
+    file.close();
+    return ok;
+}
+
 // Function to save the current JSON data back to the file
 bool UserDatabase::saveUserData() {
-    File file = LittleFS.open(filename, "w");
-    if (!file) {
-        LL_Log.println("Error opening the file for writing");
+    // Opening a file for writing empties it at once, so never open the valid list for writing
+    if (!writeTempFile()) {
+        LL_Log.println("Not saved: writing the new user file failed, the old one stays valid");
+        LittleFS.remove(tempname);
         return false;
     }
 
-    // Serialize and write the JSON data to the file
-    if (serializeJsonPretty(userData, file) == 0) {
-        LL_Log.println("Failed to write to file");
-        file.close();
+    // Replaces the old file in one step: after a power loss there is either the old or the new list
+    if (!LittleFS.rename(tempname, filename)) {
+        LL_Log.println("Not saved: the new user file could not replace the old one");
+        LittleFS.remove(tempname);
         return false;
     }
 
-    file.close();
     LL_Log.println("User data saved successfully");
     return true;
 }
 
 // default instance
-UserDatabase UserDB("/db.json");
+UserDatabase UserDB("/db.json", "/db.new");

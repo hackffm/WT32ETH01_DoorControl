@@ -8,14 +8,19 @@ class UserDatabase {
 private:
     static DynamicJsonDocument userData;  // Static document for storing JSON data
     const char* filename;
+    const char* tempname;                 // the new list is written here first
+
+    // Writes the list to tempname and checks that the file is complete
+    bool writeTempFile();
 
 public:
-    UserDatabase(const char* filename);
+    UserDatabase(const char* filename, const char* tempname);
 
     // Function to load user data from JSON file
     bool loadUserData();
 
-    // Function to save the current JSON data back to the file
+    // Function to save the current JSON data back to the file.
+    // If it fails or the power is lost meanwhile, the old file stays as it was.
     bool saveUserData();
 
     // Function to find a user by their code (e.g. "ab1")
