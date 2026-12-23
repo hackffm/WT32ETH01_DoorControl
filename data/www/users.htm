@@ -8,6 +8,7 @@
   html {
     font-family: Arial, Helvetica, sans-serif;
     text-align: center;
+    scrollbar-gutter: stable;   /* nothing moves when the scrollbar appears */
   }
   body {
     margin: 0;
@@ -19,13 +20,13 @@
   }
   .content {
     padding: 30px;
-    max-width: 700px;
+    max-width: 1000px;
     margin: 0 auto;
   }
   .card {
     background-color: #F8F7F9;
     box-shadow: 2px 2px 12px 1px rgba(140,140,140,.5);
-    padding: 10px 4vh 20px;
+    padding: 10px 20px 20px;
   }
   .button {
     padding: 10px 30px;
@@ -49,19 +50,27 @@
     color: #AA0000;
   }
   table {
-    width: 100%;
+    margin: 0 auto;            /* columns as wide as their content, the rest stays outside */
     border-collapse: collapse;
     text-align: left;
     font-size: 16px;
   }
   th, td {
-    padding: 6px 8px;
+    padding: 6px 14px;
     border-bottom: 1px solid #d0d0d0;
     overflow-wrap: anywhere;
   }
   td.key, td.rights {
     font-family: Consolas, Menlo, monospace;
     white-space: nowrap;
+  }
+  td.key {
+    font-size: 13px;
+    user-select: all;         /* one click marks the whole key */
+    -webkit-user-select: all;
+  }
+  td.edit {
+    text-align: right;
   }
   tr.me td {
     background-color: #e3f1f1;
@@ -70,10 +79,19 @@
     padding: 4px 12px;
     font-size: 14px;
     margin: 0 4px 0 0;
+    white-space: nowrap;
+  }
+  td.name {
+    height: 24px;              /* as high as the button, the own entry has none */
+  }
+  td.edit .button.small {
+    margin: 0;
+    height: 24px;
+    vertical-align: middle;
   }
   tr.editor td {
     background-color: #ffffff;
-    padding: 10px 8px 14px;
+    padding: 10px 14px 14px;
   }
   label.right {
     display: block;
@@ -91,18 +109,90 @@
   .editNote.error {
     color: #AA0000;
   }
-  @media (max-width: 500px) {
+  td.key wbr {
+    display: none;
+  }
+  /* not enough room for the key in one line: two halves in its column */
+  @media (max-width: 959px) {
+    .content {
+      padding: 10px;
+    }
+    .card {
+      padding: 10px 10px 20px;
+    }
+    td.key {
+      width: 1px;              /* as narrow as one half */
+    }
+    td.key wbr {
+      display: inline;
+    }
+  }
+  /* phones: no columns, one block per user with labels in front of the values */
+  @media (max-width: 639px) {
     .content {
       padding: 8px;
     }
     .card {
       padding: 8px 8px 16px;
     }
-    th, td {
-      padding: 6px 4px;
+    thead {
+      display: none;
     }
-    td.key {
-      font-size: 13px;
+    table, tbody, tr.editor, tr.editor td {
+      display: block;
+    }
+    #userRows {
+      max-width: 330px;        /* little more than half a key, keeps Edit close to the name */
+      margin: 0 auto;
+    }
+    #userRows tr:not(.editor) {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      grid-template-rows: minmax(24px, auto);
+      gap: 4px 10px;
+      padding: 12px 6px;
+      border-bottom: 1px solid #d0d0d0;
+    }
+    #userRows tr:not(.editor) td {
+      padding: 0;
+      border: none;
+      background: none;
+    }
+    tr.me {
+      background-color: #e3f1f1;
+    }
+    td.name {
+      font-weight: bold;
+      align-self: center;
+      height: auto;
+    }
+    td.edit {
+      grid-row: 1;
+      grid-column: 2;
+    }
+    td.rights, td.key {
+      grid-column: 1 / -1;
+      position: relative;
+      width: auto;
+      padding-left: 42px !important;
+      font-size: clamp(12px, 3.75vw, 14px);     /* half a key fills the line */
+      line-height: 1.4;
+    }
+    td.rights {
+      grid-row: 2;
+    }
+    td.rights::before, td.key::before {     /* labels, not part of what gets marked */
+      position: absolute;
+      left: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 12px;
+      color: #606060;
+    }
+    td.rights::before {
+      content: "Rights";
+    }
+    td.key::before {
+      content: "Key";
     }
   }
   </style>
@@ -280,15 +370,17 @@
       const tr = document.createElement('tr');
       if (isMe) tr.className = 'me';
       const tdName = document.createElement('td');
+      tdName.className = 'name';
       tdName.textContent = name + (isMe ? ' (you)' : '');
       const tdKey = document.createElement('td');
       tdKey.className = 'key';
-      tdKey.textContent = key.length > 8 ? key.slice(0, 8) + '…' : key;
-      tdKey.title = key;
+      // where the line is too short it breaks in the middle of the key, nowhere else
+      tdKey.append(key.slice(0, 32), document.createElement('wbr'), key.slice(32));
       const tdRights = document.createElement('td');
       tdRights.className = 'rights';
       tdRights.textContent = flags === '' ? '–' : flags;
       const tdEdit = document.createElement('td');
+      tdEdit.className = 'edit';
       // the door refuses a change of the own entry and needs a key of 64 hex digits
       if (!isMe && /^[0-9a-f]{64}$/.test(key)) {
         const button = document.createElement('button');
