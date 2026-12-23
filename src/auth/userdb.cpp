@@ -66,7 +66,7 @@ bool UserDatabase::findUser(const char* code, String &name, String &flags) {
     return true;
 }
 
-// Function to add a new user to the database
+// Function to add a new user and save the list
 bool UserDatabase::addUser(const char* code, const char* name, const char* flags) {
     JsonObject users = userData["users"];
 
@@ -81,18 +81,28 @@ bool UserDatabase::addUser(const char* code, const char* name, const char* flags
     newUser["name"] = String(name);
     newUser["flags"] = String(flags);
 
+    if (!saveUserData()) {
+        users.remove(code);                // not in the file, so not in memory either
+        return false;
+    }
     LL_Log.println("User added successfully");
     return true;
 }
 
-// Function to change the rights of an existing user
+// Function to change the rights of an existing user and save the list
 bool UserDatabase::setUserFlags(const char* code, const char* flags) {
     JsonObject users = userData["users"];
     if (!users.containsKey(code)) {
         LL_Log.println("User not found");
         return false;
     }
+    String oldFlags = users[code]["flags"].as<String>();
     users[code]["flags"] = String(flags);
+
+    if (!saveUserData()) {
+        users[code]["flags"] = oldFlags;   // still in the file, so still valid in memory
+        return false;
+    }
     return true;
 }
 
