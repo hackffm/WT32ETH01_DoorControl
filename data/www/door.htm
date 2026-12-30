@@ -137,13 +137,6 @@
       <p class="state" id="fileContent">Dateiinhalt wird hier angezeigt...</p>
     </div>
   </div>
-  <div class="content" id="cardSate">
-    <div class="card">
-      <h2>Output - GPIO 2</h2>
-      <p class="state">state: <span id="state">%STATE%</span></p>
-      <p><button id="button" class="button">Toggle</button></p>
-    </div>
-  </div>
   <div class="content" id="cardCommand">
     <div class="card">
       <h2>Send Command</h2>
@@ -308,7 +301,6 @@
     document.getElementById('cardTransferCode').style.display = 'block';
 
     document.getElementById('cardOpenFile').style.display = 'none';
-    document.getElementById('cardSate').style.display = 'none';
     document.getElementById('cardCommand').style.display = 'none';
     document.getElementById('cardKeyGen').style.display = 'none';
     document.getElementById('cardDoorControl').style.display = 'none';
@@ -457,14 +449,6 @@
     // setTimeout(initWebSocket, 2000);
   }
   function onMessage(event) {
-    var state;
-    if (event.data == "1"){
-      state = "ON";
-    }
-    else{
-      state = "OFF";
-    }
-    document.getElementById('state').innerHTML = state;
     if (event.data instanceof Blob) {
       onBlob(event.data);
     }     
@@ -485,7 +469,6 @@
     initButtons();
   }
   function initButtons() {
-    document.getElementById('button').addEventListener('click', toggle);
     document.getElementById('buttonFile').addEventListener('click', function() {
         fileInput.click(); 
     });
@@ -540,12 +523,6 @@
     qrcode.makeCode(content);
   }
 
-  function toggle(doorID){
-    if(websocket[doorID].readyState !== WebSocket.OPEN) {
-      initWebSocket();
-    }
-    websocket[doorID].send('toggle');
-  }
   function butFile(){
 
   }

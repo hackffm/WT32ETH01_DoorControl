@@ -59,23 +59,11 @@ tm lanCLT; // Current local time from type tm
 // AsyncWebServer web_server(80);
 AsyncFsWebServer web_server(80);
 AsyncWebSocket ws("/ws");
-bool ledState = 0;
 
 // const char index_html[] PROGMEM = R"rawliteral(
 // <!DOCTYPE HTML><html>
 // </html>
 // )rawliteral";
-
-void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
-  AwsFrameInfo *info = (AwsFrameInfo*)arg;
-  if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
-    data[len] = 0;
-    if (strcmp((char*)data, "toggle") == 0) {
-      ledState = !ledState;
-      ws.textAll(String(ledState));
-    }
-  }
-}
 
 void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type,
              void *arg, uint8_t *data, size_t len) {
@@ -120,30 +108,12 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
             }
         } 
       }   
-      handleWebSocketMessage(arg, data, len);
       break;
     case WS_EVT_PONG:
     case WS_EVT_ERROR:
       break;
   }
 }
-
-String processor(const String& var){
-  Serial.println(var);
-  if(var == "STATE"){
-    if (ledState){
-      return "ON";
-    }
-    else{
-      return "OFF";
-    }
-  }
-  if(var == "HOSTNAME"){
-      return String(lan_hostname);
-  }
-  return String("%" + var + "%");
-}
-
 
 // Callback function (get's called when time adjusts via NTP)
 void timeavailable(struct timeval *t)
