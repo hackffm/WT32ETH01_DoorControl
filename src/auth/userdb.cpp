@@ -129,7 +129,7 @@ bool UserDatabase::setUserName(const char* code, const char* name) {
     return true;
 }
 
-// Function to delete a user from the database
+// Function to delete a user and save the list
 bool UserDatabase::deleteUser(const char* code) {
     JsonObject users = userData["users"];
 
@@ -139,8 +139,19 @@ bool UserDatabase::deleteUser(const char* code) {
         return false;
     }
 
-    // Remove the user
+    String oldName = users[code]["name"].as<String>();
+    String oldFlags = users[code]["flags"].as<String>();
     users.remove(code);
+
+    if (!saveUserData()) {
+        // still in the file, so still valid in memory
+        JsonObject user = users.createNestedObject(String(code));
+        user["name"] = oldName;
+        user["flags"] = oldFlags;
+        // no room left in memory to put the user back: read the unchanged file again
+        if (userData.overflowed()) loadUserData();
+        return false;
+    }
     LL_Log.println("User deleted successfully");
     return true;
 }

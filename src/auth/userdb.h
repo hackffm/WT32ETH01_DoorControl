@@ -41,7 +41,8 @@ public:
     // Returns false if there is no such user or saving failed, the list is then unchanged.
     bool setUserName(const char* code, const char* name);
 
-    // Function to delete a user, in memory only. Needs saveUserData() afterwards.
+    // Function to delete a user and save the list.
+    // Returns false if there is no such user or saving failed, the user is then still valid.
     bool deleteUser(const char* code);
 };
 

@@ -145,6 +145,9 @@ bool protocolUseListTicket(const char *ticket) {
   return false;
 }
 
+// All rights a user can have
+static const char *allFlags = "stCOURaAG";
+
 // Reads the public key behind the command letter: 64 hex digits, only 0-9 and a-f.
 // key: gets the 64 digits and a zero at the end.
 // Returns false if the message is too short or contains another character.
@@ -163,7 +166,6 @@ static bool readKey(const uint8_t *cmd, size_t cmdLen, char key[65]) {
 // cmd: 'G' + 64 hex digits (public key of that user) + complete new rights (0 to 9 letters)
 // Returns NULL on success, otherwise the reason for the refusal.
 static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &callerKey, const String &callerFlags) {
-  const char *allFlags = "stCOURaAG";
   if(cmdLen > 65 + 9) return " Bad request!";
 
   char target[65];
@@ -239,6 +241,26 @@ static const char* setName(const uint8_t *cmd, size_t cmdLen) {
 
   if(!UserDB.userExists(target)) return " User not found!";
   if(!UserDB.setUserName(target, name)) return " Not saved!";
+  return NULL;
+}
+
+// Command 'D': delete an existing user.
+// cmd: 'D' + 64 hex digits (public key of that user), nothing behind it
+// Returns NULL on success, otherwise the reason for the refusal.
+static const char* removeUser(const uint8_t *cmd, size_t cmdLen, const String &callerKey, const String &callerFlags) {
+  char target[65];
+  if((cmdLen != 65) || !readKey(cmd, cmdLen, target)) return " Bad request!";
+
+  if(callerKey == target) return " Not allowed for own key!";
+  String name, flags;
+  if(!UserDB.findUser(target, name, flags)) return " User not found!";
+
+  // a user who holds a right that the sender lacks must stay
+  for(const char *p = allFlags; *p != 0; p++) {
+    if((flags.indexOf(*p) != -1) && (callerFlags.indexOf(*p) == -1)) return " Not enough rights!";
+  }
+
+  if(!UserDB.deleteUser(target)) return " Not saved!";
   return NULL;
 }
 
@@ -412,6 +434,16 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
               *anslen += sprintf((char *)&answer[45], " User name set.");
             } else {
               LL_Log.printf(" User name not set:%s\n", refused);
+              *anslen += sprintf((char *)&answer[45], "%s", refused);
+            }
+          } else if((command[0] == 'D') && (userFlags.indexOf('G') != -1)) {
+            const char *refused = removeUser(command, len - 140, msg, userFlags);
+            if(refused == NULL) {
+              answer[44] = 'D';
+              LL_Log.println(" User deleted.");
+              *anslen += sprintf((char *)&answer[45], " User deleted.");
+            } else {
+              LL_Log.printf(" User not deleted:%s\n", refused);
               *anslen += sprintf((char *)&answer[45], "%s", refused);
             }
           } else if((command[0] == 'L') && (userFlags.indexOf('G') != -1)) {
