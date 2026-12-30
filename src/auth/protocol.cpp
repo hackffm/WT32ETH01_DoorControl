@@ -186,6 +186,60 @@ static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &ca
   return NULL;
 }
 
+// Checks a user name: 1 to 32 bytes of valid UTF-8, no control characters, not only spaces.
+static bool nameAllowed(const uint8_t *s, size_t n) {
+  if((n < 1) || (n > 32)) return false;
+  bool onlySpaces = true;
+  size_t i = 0;
+  while(i < n) {
+    uint8_t c = s[i];
+    if(c != ' ') onlySpaces = false;
+    if(c < 0x80) {
+      if((c < 0x20) || (c == 0x7f)) return false;
+      i++;
+      continue;
+    }
+    // first byte of a longer character: number of following bytes and smallest valid value
+    size_t more; uint32_t value, smallest;
+    if((c & 0xe0) == 0xc0)      { more = 1; value = c & 0x1f; smallest = 0xa0; }   // below 0xa0: control characters
+    else if((c & 0xf0) == 0xe0) { more = 2; value = c & 0x0f; smallest = 0x800; }
+    else if((c & 0xf8) == 0xf0) { more = 3; value = c & 0x07; smallest = 0x10000; }
+    else return false;
+    if(more >= n - i) return false;                         // cut off in the middle of a character
+    for(size_t k = 1; k <= more; k++) {
+      if((s[i + k] & 0xc0) != 0x80) return false;
+      value = (value << 6) | (s[i + k] & 0x3f);
+    }
+    if((value < smallest) || (value > 0x10ffff) || ((value >= 0xd800) && (value <= 0xdfff))) return false;
+    i += more + 1;
+  }
+  return !onlySpaces;
+}
+
+// Command 'N': set the name of an existing user, the own entry is allowed too.
+// cmd: 'N' + 64 hex digits (public key of that user) + new name (1 to 32 bytes)
+// Returns NULL on success, otherwise the reason for the refusal.
+static const char* setName(const uint8_t *cmd, size_t cmdLen) {
+  if(cmdLen < 65) return " Bad request!";
+
+  char target[65];
+  for(int i = 0; i < 64; i++) {
+    char ch = (char)cmd[1 + i];
+    if(!(((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f')))) return " Bad request!";
+    target[i] = ch;
+  }
+  target[64] = 0;
+
+  if(!nameAllowed(&cmd[65], cmdLen - 65)) return " Bad name!";
+  char name[33];
+  memcpy(name, &cmd[65], cmdLen - 65);
+  name[cmdLen - 65] = 0;
+
+  if(!UserDB.userExists(target)) return " User not found!";
+  if(!UserDB.setUserName(target, name)) return " Not saved!";
+  return NULL;
+}
+
 /**
  * data + len: input data, including preemble "D00r", all binary
  * answer + anslen: output data buffer, 250 bytes recommended.
@@ -335,6 +389,16 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
               *anslen += sprintf((char *)&answer[45], " Rights set.");
             } else {
               LL_Log.printf(" Rights not set:%s\n", refused);
+              *anslen += sprintf((char *)&answer[45], "%s", refused);
+            }
+          } else if((command[0] == 'N') && (userFlags.indexOf('G') != -1)) {
+            const char *refused = setName(command, len - 140);
+            if(refused == NULL) {
+              answer[44] = 'N';
+              LL_Log.println(" User name set.");
+              *anslen += sprintf((char *)&answer[45], " User name set.");
+            } else {
+              LL_Log.printf(" User name not set:%s\n", refused);
               *anslen += sprintf((char *)&answer[45], "%s", refused);
             }
           } else if((command[0] == 'L') && (userFlags.indexOf('G') != -1)) {

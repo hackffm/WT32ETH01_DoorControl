@@ -66,6 +66,12 @@ bool UserDatabase::findUser(const char* code, String &name, String &flags) {
     return true;
 }
 
+// Function to check whether there is a user with this code
+bool UserDatabase::userExists(const char* code) {
+    JsonObject users = userData["users"];
+    return users.containsKey(code);
+}
+
 // Function to add a new user and save the list
 bool UserDatabase::addUser(const char* code, const char* name, const char* flags) {
     JsonObject users = userData["users"];
@@ -101,6 +107,23 @@ bool UserDatabase::setUserFlags(const char* code, const char* flags) {
 
     if (!saveUserData()) {
         users[code]["flags"] = oldFlags;   // still in the file, so still valid in memory
+        return false;
+    }
+    return true;
+}
+
+// Function to change the name of an existing user and save the list
+bool UserDatabase::setUserName(const char* code, const char* name) {
+    JsonObject users = userData["users"];
+    if (!users.containsKey(code)) {
+        LL_Log.println("User not found");
+        return false;
+    }
+    String oldName = users[code]["name"].as<String>();
+    users[code]["name"] = String(name);
+
+    if (!saveUserData()) {
+        users[code]["name"] = oldName;     // still in the file, so still valid in memory
         return false;
     }
     return true;

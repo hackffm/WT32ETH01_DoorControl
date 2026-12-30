@@ -26,6 +26,9 @@ public:
     // Function to find a user by their code (e.g. "ab1")
     bool findUser(const char* code, String &name, String &flags);
 
+    // Function to check whether there is a user with this code
+    bool userExists(const char* code);
+
     // Function to add a new user and save the list.
     // Returns false if the user exists already or saving failed, the list is then unchanged.
     bool addUser(const char* code, const char* name, const char* flags);
@@ -33,6 +36,10 @@ public:
     // Function to change the rights of an existing user and save the list.
     // Returns false if there is no such user or saving failed, the list is then unchanged.
     bool setUserFlags(const char* code, const char* flags);
+
+    // Function to change the name of an existing user and save the list.
+    // Returns false if there is no such user or saving failed, the list is then unchanged.
+    bool setUserName(const char* code, const char* name);
 
     // Function to delete a user, in memory only. Needs saveUserData() afterwards.
     bool deleteUser(const char* code);
