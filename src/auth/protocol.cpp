@@ -145,20 +145,29 @@ bool protocolUseListTicket(const char *ticket) {
   return false;
 }
 
+// Reads the public key behind the command letter: 64 hex digits, only 0-9 and a-f.
+// key: gets the 64 digits and a zero at the end.
+// Returns false if the message is too short or contains another character.
+static bool readKey(const uint8_t *cmd, size_t cmdLen, char key[65]) {
+  if(cmdLen < 65) return false;
+  for(int i = 0; i < 64; i++) {
+    char ch = (char)cmd[1 + i];
+    if(!(((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f')))) return false;
+    key[i] = ch;
+  }
+  key[64] = 0;
+  return true;
+}
+
 // Command 'G': set the rights of an existing user.
 // cmd: 'G' + 64 hex digits (public key of that user) + complete new rights (0 to 9 letters)
 // Returns NULL on success, otherwise the reason for the refusal.
 static const char* setRights(const uint8_t *cmd, size_t cmdLen, const String &callerKey, const String &callerFlags) {
   const char *allFlags = "stCOURaAG";
-  if((cmdLen < 65) || (cmdLen > 65 + 9)) return " Bad request!";
+  if(cmdLen > 65 + 9) return " Bad request!";
 
   char target[65];
-  for(int i = 0; i < 64; i++) {
-    char ch = (char)cmd[1 + i];
-    if(!(((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f')))) return " Bad request!";
-    target[i] = ch;
-  }
-  target[64] = 0;
+  if(!readKey(cmd, cmdLen, target)) return " Bad request!";
 
   // every letter of the request must be a right
   for(size_t i = 65; i < cmdLen; i++) {
@@ -220,15 +229,8 @@ static bool nameAllowed(const uint8_t *s, size_t n) {
 // cmd: 'N' + 64 hex digits (public key of that user) + new name (1 to 32 bytes)
 // Returns NULL on success, otherwise the reason for the refusal.
 static const char* setName(const uint8_t *cmd, size_t cmdLen) {
-  if(cmdLen < 65) return " Bad request!";
-
   char target[65];
-  for(int i = 0; i < 64; i++) {
-    char ch = (char)cmd[1 + i];
-    if(!(((ch >= '0') && (ch <= '9')) || ((ch >= 'a') && (ch <= 'f')))) return " Bad request!";
-    target[i] = ch;
-  }
-  target[64] = 0;
+  if(!readKey(cmd, cmdLen, target)) return " Bad request!";
 
   if(!nameAllowed(&cmd[65], cmdLen - 65)) return " Bad name!";
   char name[33];
