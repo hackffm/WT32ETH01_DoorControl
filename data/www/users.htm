@@ -109,7 +109,7 @@
     padding: 6px 8px;
     font: 16px Arial, Helvetica, sans-serif;    /* below 16px iPhones zoom in */
   }
-  .rightsPart {
+  .rightsPart, .deletePart {
     margin-top: 14px;
     padding-top: 10px;
     border-top: 1px solid #d0d0d0;
@@ -131,6 +131,9 @@
   }
   tr.editor .button.small {
     margin-top: 8px;
+  }
+  .button.danger:not(:disabled) {
+    background-color: #AA0000;
   }
   .editNote.error {
     color: #AA0000;
@@ -457,9 +460,9 @@
   }
 
   // Opens under the row of a user the name and one checkbox per right, each
-  // with its own save button. The own entry has the name only, the door
-  // refuses a change of the own rights. A box is locked if the own key does
-  // not hold that right; it then shows what the user has.
+  // with its own save button, and a button to delete the user. The own entry
+  // has the name only, the door refuses the rest. A box is locked if the own
+  // key does not hold that right; it then shows what the user has.
   function openEditor(tr, key, name, flags) {
     if (loading) return;
     // a second click on the same button closes the editor, nothing is saved
@@ -519,6 +522,24 @@
       });
       rights.append(saveRights, note);
       td.append(rights);
+
+      const part = document.createElement('div');
+      part.className = 'deletePart';
+      const deleteNote = makeNote();
+      const deleteUser = makeButton('Delete user');
+      deleteUser.classList.add('danger');
+      // the door keeps a user who holds a right that the own key does not hold
+      if (RIGHTS.some(([letter]) => flags.includes(letter) && !myFlags.includes(letter))) {
+        deleteUser.disabled = true;
+        deleteNote.textContent = 'Locked: this user has rights that you do not hold.';
+      }
+      controls.push(deleteUser);
+      deleteUser.addEventListener('click', () => {
+        if (!window.confirm('Delete the user "' + name + '" (' + key.slice(0, 8) + '…)? This cannot be undone.')) return;
+        sendChange('D', key, 'User "' + name + '" deleted.', deleteNote, controls);
+      });
+      part.append(deleteUser, deleteNote);
+      td.append(part);
     }
 
     input.addEventListener('input', () => {
@@ -540,7 +561,7 @@
   }
 
   // Sends one change of a user to the door: letter 'N' = name, 'G' = complete
-  // new rights. Afterwards the list is loaded again, so the page shows what
+  // new rights, 'D' = delete. Afterwards the list is loaded again, so the page shows what
   // the door has stored.
   async function sendChange(letter, content, doneText, note, controls) {
     if (loading) return;          // one run at a time
@@ -548,7 +569,7 @@
     const wasDisabled = controls.map(c => c.disabled);
     for (const c of controls) c.disabled = true;
     note.className = 'editNote';
-    note.textContent = 'Saving …';
+    note.textContent = letter === 'D' ? 'Deleting …' : 'Saving …';
     let ws = null;
     let saved = false;
     let sent = false;       // true once the change itself is on its way
