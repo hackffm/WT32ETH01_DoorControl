@@ -330,14 +330,25 @@ bool protocolInput(uint8_t *data, size_t len, uint8_t *answer, size_t *anslen, i
           memcpy(lastUnknownPublicKey, publicKey, 32);
           memcpy(lastUnknownName, name, 32);
         }  
-        *anslen += sprintf((char *)&answer[45], " User not found!");
+        const char *reason = " User not found!";
         if(addAllUnknownUsers == true) {
-          if(UserDB.addUser(msg.c_str(), (const char *)name, "")) {
-            LL_Log.println(" User auto added.");
+          // a name of 32 bytes has no zero at the end, so never read further than that
+          size_t nameLen = strnlen((const char *)name, 32);
+          if(!nameAllowed(name, nameLen)) {
+            reason = " Bad name!";
+            LL_Log.println(" User not added: Bad name!");
           } else {
-            LL_Log.println(" User not added!");
+            char newName[33];
+            memcpy(newName, name, nameLen);
+            newName[nameLen] = 0;
+            if(UserDB.addUser(msg.c_str(), newName, "")) {
+              LL_Log.println(" User auto added.");
+            } else {
+              LL_Log.println(" User not added!");
+            }
           }
         }
+        *anslen += sprintf((char *)&answer[45], "%s", reason);
       } else {
         if(challengeValid) {
           // All others must be in database and need enough rights
